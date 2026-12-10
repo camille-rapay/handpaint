@@ -5,7 +5,8 @@
 const $ = s => document.querySelector(s);
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-const ASPECTS = [['1:1', 1, 1], ['4:3', 4, 3], ['16:9', 16, 9], ['3:4', 3, 4], ['9:16', 9, 16]];
+const ASPECTS = [['1:1', 1, 1], ['4:3', 4, 3], ['16:9', 16, 9], ['3:4', 3, 4], ['9:16', 9, 16], ['Custom', 1080, 1350]];   // the last one is filled in by the width/height boxes
+const CUSTOM = ASPECTS.length - 1, CUSTOM_MIN = 16, CUSTOM_MAX = 8192, CUSTOM_RATIO = 5;   // px per side; widest/tallest allowed shape (1:5 .. 5:1)
 const SIDEBAR_W = 300, LEFT_W = 290, THUMB_W = 256;
 const HOTKEYS = [['Space', 'Record / stop'], ['V', 'Export video'], ['S', 'Export PNG'], ['C', 'Clear'], ['Z', 'Undo'],
   ['R', 'Rainbow / multicolor / solid'], ['E', 'Eraser'], ['P', 'Paint color'], ['B', 'Background'], ['F', 'Fullscreen']];
@@ -152,7 +153,14 @@ function buildSidebar() {
   r1.innerHTML = '<button id="btn-undo" class="btn tall" type="button" disabled>Undo</button><button id="btn-clear" class="btn tall" type="button">Clear</button>';
   ui.aspectCard = col.appendChild(card('aspect-card', 'Aspect Ratio', '16:9'));
   ui.aspectOpts = col.appendChild(el('div', 'opts')); ui.aspectOpts.hidden = true;
-  ASPECTS.forEach((a, i) => { const b = el('button', 'btn', a[0]); b.type = 'button'; b.onclick = () => setAspect(i); ui.aspectOpts.appendChild(b); });
+  ASPECTS.slice(0, CUSTOM).forEach((a, i) => { const b = el('button', 'btn', a[0]); b.type = 'button'; b.onclick = () => setAspect(i); ui.aspectOpts.appendChild(b); });
+  ui.cust = ui.aspectOpts.appendChild(el('div', 'cust'));
+  ui.cust.innerHTML = '<span class="lbl">Custom size</span><div class="crow"><input id="cust-w" inputmode="numeric" maxlength="4" aria-label="Width in pixels"><span>&times;</span><input id="cust-h" inputmode="numeric" maxlength="4" aria-label="Height in pixels"><span>px</span><button class="btn" id="cust-go" type="button">Apply</button></div>';
+  ui.custW = ui.cust.querySelector('#cust-w'); ui.custH = ui.cust.querySelector('#cust-h');
+  ui.custW.value = ASPECTS[CUSTOM][1]; ui.custH.value = ASPECTS[CUSTOM][2];
+  const goCustom = () => applyCustom(ui.custW.value, ui.custH.value);
+  ui.cust.querySelector('#cust-go').onclick = goCustom;
+  [ui.custW, ui.custH].forEach(i => { i.addEventListener('keydown', e => { if (e.key === 'Enter') goCustom(); }); i.addEventListener('input', () => { i.value = i.value.replace(/\D/g, ''); }); });
   ui.bgCard = col.appendChild(card('bg-card', 'Background', '#111111', true));
   ui.bgEd = makeColorEditor((hex, rgb, a) => { S.bgHex = hex; engine.bg = rgb.map(Math.round); engine.bgAlpha = a; refresh(); }, true);
   ui.bgEd.el.hidden = true; col.appendChild(ui.bgEd.el); ui.bgEd.set('#111111FF');
@@ -213,9 +221,9 @@ function refresh() {
   const mm = String(Math.floor(rec.seconds / 60)).padStart(2, '0'), ss = String(Math.floor(rec.seconds % 60)).padStart(2, '0');
   rb.className = 'btn ' + (rec.active || rec.converting ? 'dark' : 'primary'); rb.disabled = rec.converting;
   rb.textContent = rec.converting ? `${rec.stage}${rec.stage.startsWith('Converting') ? '  ' + Math.round(rec.progress * 100) + '%' : '...'}` : rec.active ? `Stop video recording   ${mm}:${ss}` : 'Start video recording' + (hasFootage ? `   (${mm}:${ss})` : '');
-  ui.aspectCard.querySelector('i').textContent = ASPECTS[S.aspectI][0];
+  ui.aspectCard.querySelector('i').textContent = S.aspectI === CUSTOM ? `Custom: ${ASPECTS[CUSTOM][1]} \u00d7 ${ASPECTS[CUSTOM][2]}` : ASPECTS[S.aspectI][0];
   ui.aspectCard.classList.toggle('open', S.panel === 'aspect'); ui.aspectOpts.hidden = S.panel !== 'aspect';
-  [...ui.aspectOpts.children].forEach((b, i) => b.classList.toggle('sel', i === S.aspectI));
+  [...ui.aspectOpts.children].forEach((b, i) => b.classList.toggle('sel', i === S.aspectI));   // (the custom-size box is the last child)
   ui.bgCard.querySelector('i').textContent = S.bgHex; swatchStyle(ui.bgCard.querySelector('.sw'), S.bgHex);
   ui.bgCard.classList.toggle('open', S.panel === 'bg'); ui.bgEd.el.hidden = S.panel !== 'bg';
   [...ui.modes.children].forEach((b, i) => b.classList.toggle('on', i === S.mode));
@@ -307,16 +315,33 @@ function buildHotkeys() {
 }
 
 // ------------------------------------------------------------------------------------------------------ actions
-function setAspect(i) {
+function applyCustom(w, h) {
+  w = Math.round(+w); h = Math.round(+h);
+  if (!(w >= CUSTOM_MIN && h >= CUSTOM_MIN && w <= CUSTOM_MAX && h <= CUSTOM_MAX)) { toast(`Width and height must be between ${CUSTOM_MIN} and ${CUSTOM_MAX}`); return; }
+  if (w / h > CUSTOM_RATIO || h / w > CUSTOM_RATIO) { toast(`That shape is too extreme: keep it between 1:${CUSTOM_RATIO} and ${CUSTOM_RATIO}:1`); return; }
+  if (S.aspectI === CUSTOM && ASPECTS[CUSTOM][1] === w && ASPECTS[CUSTOM][2] === h) { S.panel = null; refresh(); return; }
+  if (rec.active || rec.converting) { toast('Finish the recording before changing the canvas size'); return; }
+  ASPECTS[CUSTOM][1] = w; ASPECTS[CUSTOM][2] = h;
+  ui.custW.value = w; ui.custH.value = h;
+  setAspect(CUSTOM, true);
+}
+/** Output size for exports: standard shapes are scaled to fill `area`; a custom size is used exactly (scaled down only if it is bigger than `cap` px). */
+function outSize(area, cap, even) {
+  const [, aw, ah] = ASPECTS[S.aspectI];
+  if (S.aspectI !== CUSTOM) return HP.fitSize(area, aw / ah, even);
+  if (aw * ah <= cap) return [Math.max(even, Math.round(aw / even) * even), Math.max(even, Math.round(ah / even) * even)];
+  return HP.fitSize(cap, aw / ah, even);
+}
+function setAspect(i, force) {
   if (rec.active || rec.converting) { toast('Finish the recording before changing the aspect ratio'); return; }
-  if (i === S.aspectI) { S.panel = null; refresh(); return; }
+  if (i === S.aspectI && !force) { S.panel = null; refresh(); return; }
   S.aspectI = i; S.panel = null;
   engine.setAspect(ASPECTS[i][1], ASPECTS[i][2]);
   open.r = open.l = false; depth = 0; rightCtl.reset(); leftCtl.reset();
   engine.versions.forEach(v => { v.used = false; });
   tracker && tracker.setAspects(tracker.camAspect, ASPECTS[i][1] / ASPECTS[i][2]);
   layout(); refresh();
-  toast(`Canvas: ${ASPECTS[i][0]} (${engine.CW}x${engine.CH}), cleared`);
+  toast(`Canvas: ${i === CUSTOM ? ASPECTS[i][1] + ' x ' + ASPECTS[i][2] : ASPECTS[i][0]}, cleared`);
 }
 function undo() { toast(engine.undo() ? 'Undo' : 'Nothing to undo'); refresh(); }
 function clearCanvas() { engine.clear(); toast('Canvas cleared (Undo brings it back)'); refresh(); }
@@ -523,8 +548,7 @@ function toggleRecord() {
   if (transparent) {
     mime = 'video/webm;codecs=vp9';
     if (!MediaRecorder.isTypeSupported(mime)) mime = 'video/webm';
-    const ar = ASPECTS[S.aspectI][1] / ASPECTS[S.aspectI][2];
-    [alpha.w, alpha.h] = HP.fitSize(1920 * 1080, ar, 2);
+    [alpha.w, alpha.h] = outSize(1920 * 1080, 1920 * 1080, 2);
     for (const k of ['C', 'A']) {
       const cv = document.createElement('canvas'); cv.width = alpha.w; cv.height = alpha.h; alpha['cv' + k] = cv; alpha['ctx' + k] = cv.getContext('2d', { alpha: false });
     }
@@ -559,8 +583,7 @@ function exportVideo() {
   saveBlob(rec.blob, `handpaint_${stamp()}.${ext}`); rec.exported = true; toast('Saved ' + (rec.kind === 'mov' ? '.mov with alpha' : 'video'));
 }
 async function exportPNG() {
-  const ar = ASPECTS[S.aspectI][1] / ASPECTS[S.aspectI][2];
-  const [w, h] = HP.fitSize(3840 * 2160, ar, 2);
+  const [w, h] = outSize(3840 * 2160, 8192 * 8192, 2);
   toast(`Rendering ${w}x${h} PNG ...`);
   await new Promise(r => setTimeout(r, 30));
   const blob = await engine.exportPNG(w, h);

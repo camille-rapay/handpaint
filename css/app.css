@@ -86,6 +86,13 @@ h1 { margin: 0; font-size: 22px; line-height: 26px; font-weight: 700; color: var
 .card.open svg { transform: rotate(180deg); }
 .opts { display: flex; flex-direction: column; gap: 4px; }
 .opts .btn { height: 30px; }
+.cust { display: flex; flex-direction: column; gap: 6px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r); background: #fff; }
+.cust.sel { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.cust .lbl { font-size: 10px; color: var(--muted); }
+.cust .crow { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.cust input { width: 52px; min-width: 0; height: 28px; padding: 0 6px; border: 1px solid var(--line); border-radius: 6px; font: inherit; font-size: 12px; color: var(--text); background: #fff; text-align: center; }
+.cust input:focus-visible { outline: 2px solid #4C8DFF; outline-offset: 1px; }
+.cust .btn { height: 28px; margin-left: auto; padding: 0 12px; }
 .opts .btn.sel { background: var(--ink); border-color: var(--ink); color: #fff; }
 
 .notes { display: flex; flex-direction: column; gap: 2px; font-size: 10px; color: var(--muted); }
